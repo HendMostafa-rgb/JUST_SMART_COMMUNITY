@@ -1,5 +1,6 @@
 <?php
 session_start();
+if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 include "../database/db_connection.php";
 /** @var mysqli $conn */
 if(!isset($_GET['cid'])){
@@ -169,10 +170,13 @@ $result = mysqli_query($conn, $query);
                name="meal_id"
                value="<?= $row['id'] ?>">
 
-        <input type="hidden"
-               name="quantity"
-               value="1"
-               class="hidden-qty">
+        <input type="hidden" name="quantity" value="1" class="hidden-qty">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
+        <label class="payment-choice-label" for="payment-method-<?= (int)$row['id'] ?>">Payment method</label>
+        <select name="payment_method" id="payment-method-<?= (int)$row['id'] ?>" required>
+            <option value="cash">Cash on Pickup</option>
+            <option value="online">Simulated Online Payment</option>
+        </select>
 
         <button type="submit"
                 class="order-btn"

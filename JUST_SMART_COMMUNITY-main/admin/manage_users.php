@@ -1,142 +1,383 @@
 <?php
+
 session_start();
- include "../database/db_connection.php";
-/** @var mysqli $conn */
-if (!isset($_SESSION['user_id']) || $_SESSION['role'] != "admin") {
+
+require_once "../database/db_connection.php";
+
+if (
+    !isset($_SESSION['user_id']) ||
+    ($_SESSION['role'] ?? '') !== 'admin'
+) {
     header("Location: ../auth/login.php");
     exit();
 }
 
-// Delete User
-if (isset($_GET['delete'])) {
-
-    $id = $_GET['delete'];
-
-    mysqli_query($conn, "DELETE FROM users WHERE id = $id");
-
-    header("Location: manage_users.php");
-    exit();
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Update Role
-if (isset($_POST['update_role'])) {
+$message = '';
 
-    $id = $_POST['id'];
-    $role = $_POST['role'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    mysqli_query($conn, "UPDATE users SET role='$role' WHERE id=$id");
+    if (
+        !hash_equals(
+            $_SESSION['csrf_token'],
+            $_POST['csrf_token'] ?? ''
+        )
+    ) {
+        http_response_code(403);
+        exit('Invalid request token.');
+    }
 
-    header("Location: manage_users.php");
-    exit();
+    $id = filter_input(
+        INPUT_POST,
+        'id',
+        FILTER_VALIDATE_INT
+    );
+
+    $action = $_POST['action'] ?? '';
+
+    if (!$id) {
+
+        $message = 'Invalid user.';
+    } elseif ($action === 'delete') {
+
+        $stmt = $conn->prepare("
+            DELETE FROM users
+            WHERE id = ?
+            AND role <> 'admin'
+        ");
+
+        $stmt->bind_param('i', $id);
+        $stmt->execute();
+
+        $message = $stmt->affected_rows
+            ? 'User deleted.'
+            : 'User could not be deleted.';
+    } elseif ($action === 'update') {
+
+        $role = $_POST['role'] ?? '';
+
+        $cafeteriaId = filter_input(
+            INPUT_POST,
+            'cafeteria_id',
+            FILTER_VALIDATE_INT
+        );
+
+        if (
+            !in_array(
+                $role,
+                ['student', 'canteen', 'admin'],
+                true
+            ) ||
+            ($role === 'canteen' && !$cafeteriaId)
+        ) {
+
+            $message = 'A canteen user must be assigned to exactly one cafeteria.';
+        } else {
+
+            $assignedCafeteria = null;
+
+            if ($role === 'canteen') {
+
+                $check = $conn->prepare("
+                    SELECT id
+                    FROM cafeterias
+                    WHERE id = ?
+                ");
+
+                $check->bind_param('i', $cafeteriaId);
+                $check->execute();
+
+                if (!$check->get_result()->fetch_assoc()) {
+
+                    $message = 'Invalid cafeteria selected.';
+                } else {
+
+                    $assignedCafeteria = $cafeteriaId;
+                }
+            }
+
+            if ($role !== 'canteen' || $assignedCafeteria !== null) {
+
+                $stmt = $conn->prepare("
+                    UPDATE users
+                    SET role = ?, cafeteria_id = ?
+                    WHERE id = ?
+                ");
+
+                $stmt->bind_param(
+                    'sii',
+                    $role,
+                    $assignedCafeteria,
+                    $id
+                );
+
+                $stmt->execute();
+
+                $message = 'User updated.';
+            }
+        }
+    }
 }
 
-// Get Users
-$result = mysqli_query($conn, "SELECT * FROM users");
+$users = $conn->query("
+    SELECT
+        u.id,
+        u.name,
+        u.email,
+        u.role,
+        u.cafeteria_id,
+        c.name AS cafeteria_name
+    FROM users u
+    LEFT JOIN cafeterias c
+        ON u.cafeteria_id = c.id
+    ORDER BY u.id
+");
+
+$cafeterias = $conn->query("
+    SELECT id, name
+    FROM cafeterias
+    ORDER BY name
+");
+
+$cafeteriaOptions = $cafeterias->fetch_all(MYSQLI_ASSOC);
+
+function h($value)
+{
+    return htmlspecialchars(
+        (string)$value,
+        ENT_QUOTES,
+        'UTF-8'
+    );
+}
 
 ?>
 
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
+
+    <meta charset="UTF-8">
+
     <title>Manage Users</title>
-    <link rel="stylesheet" href="../assets/css/admin.css">
+
+    <link
+        rel="stylesheet"
+        href="../assets/css/admin.css">
+
 </head>
 
 <body>
 
-<div class="navbar">
+    <div class="navbar">
 
-    <a href="dashboard.php">Dashboard</a>
+        <a href="dashboard.php">Dashboard</a>
 
-    <a href="../auth/logout.php">Logout</a>
+        <a href="../auth/logout.php">Logout</a>
 
-</div>
+    </div>
 
-<div class="container">
+    <div class="container">
 
-<h1 class="page-title">
-    Manage Users
-</h1>
+        <h1 class="page-title">Manage Users</h1>
 
-<table border="1" cellpadding="10">
+        <?php if ($message): ?>
 
-<tr>
-    <th>ID</th>
-    <th>Name</th>
-    <th>Email</th>
-    <th>Role</th>
-    <th>Actions</th>
-</tr>
+            <div class="alert">
+                <?= h($message) ?>
+            </div>
 
-<?php while ($row = mysqli_fetch_assoc($result)) { ?>
+        <?php endif; ?>
 
-<tr>
+        <table border="1" cellpadding="10">
 
-    <td><?= $row['id'] ?></td>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Role & Cafeteria</th>
+                <th>Actions</th>
+            </tr>
 
-    <td><?= $row['name'] ?></td>
+            <?php while ($row = $users->fetch_assoc()): ?>
 
-    <td><?= $row['email'] ?></td>
+                <tr>
 
-    <td><?= $row['role'] ?></td>
+                    <td>
+                        <?= (int)$row['id'] ?>
+                    </td>
 
-    <td>
+                    <td>
+                        <?= h($row['name']) ?>
+                    </td>
 
-        <!-- Delete -->
-<a class="btn btn-danger"
-   onclick="return confirm('Delete this user?')"
-   href="manage_users.php?delete=<?= $row['id'] ?>">
-   Delete
-</a>
+                    <td>
+                        <?= h($row['email']) ?>
+                    </td>
 
-        <br><br>
+                    <td>
 
-        <!-- Change Role -->
+                        <form method="POST" class="user-update-form">
 
-        <form method="POST">
+                            <input
+                                type="hidden"
+                                name="csrf_token"
+                                value="<?= h($_SESSION['csrf_token']) ?>">
 
-            <input type="hidden" name="id" value="<?= $row['id'] ?>">
+                            <input
+                                type="hidden"
+                                name="id"
+                                value="<?= (int)$row['id'] ?>">
 
-<select name="role">
+                            <input
+                                type="hidden"
+                                name="action"
+                                value="update">
 
-    <option value="student"
-        <?= $row['role'] == 'student' ? 'selected' : '' ?>>
-        Student
-    </option>
+                            <select
+                                name="role"
+                                class="role-select">
 
-    <option value="canteen"
-        <?= $row['role'] == 'canteen' ? 'selected' : '' ?>>
-        Canteen
-    </option>
+                                <option
+                                    value="student"
+                                    <?= $row['role'] === 'student' ? 'selected' : '' ?>>
+                                    Student
+                                </option>
 
-    <option value="admin"
-        <?= $row['role'] == 'admin' ? 'selected' : '' ?>>
-        Admin
-    </option>
+                                <option
+                                    value="canteen"
+                                    <?= $row['role'] === 'canteen' ? 'selected' : '' ?>>
+                                    Canteen
+                                </option>
 
-</select>
-           <button class="btn btn-primary"
-                type="submit"
-                name="update_role">
+                                <option
+                                    value="admin"
+                                    <?= $row['role'] === 'admin' ? 'selected' : '' ?>>
+                                    Admin
+                                </option>
 
-            Update
+                            </select>
 
-          </button>
+                            <div
+                                class="cafeteria-field"
+                                <?= $row['role'] !== 'canteen' ? 'hidden' : '' ?>>
 
-        </form>
+                                <select name="cafeteria_id">
 
-    </td>
+                                    <option value="">
+                                        Select Cafeteria
+                                    </option>
 
-</tr>
+                                    <?php foreach ($cafeteriaOptions as $cafeteria): ?>
 
-<?php } ?>
+                                        <option
+                                            value="<?= (int)$cafeteria['id'] ?>"
+                                            <?= (int)$row['cafeteria_id'] === (int)$cafeteria['id'] ? 'selected' : '' ?>>
+                                            <?= h($cafeteria['name']) ?>
+                                        </option>
 
-</table>
+                                    <?php endforeach; ?>
 
-<br>
+                                </select>
 
-<a href="dashboard.php">Back To Dashboard</a>
-</div>
+                            </div>
+
+                            <button
+                                class="btn btn-primary"
+                                type="submit">
+                                Update
+                            </button>
+
+                        </form>
+
+                        <?php if ($row['role'] === 'canteen'): ?>
+
+                            <small class="assigned-cafeteria">
+
+                                Assigned:
+                                <?= h($row['cafeteria_name'] ?? 'Not assigned') ?>
+
+                            </small>
+
+                        <?php endif; ?>
+
+                    </td>
+
+                    <td>
+
+                        <form
+                            method="POST"
+                            onsubmit="return confirm('Delete this user?')">
+
+                            <input
+                                type="hidden"
+                                name="csrf_token"
+                                value="<?= h($_SESSION['csrf_token']) ?>">
+
+                            <input
+                                type="hidden"
+                                name="id"
+                                value="<?= (int)$row['id'] ?>">
+
+                            <input
+                                type="hidden"
+                                name="action"
+                                value="delete">
+
+                            <button
+                                class="btn btn-danger"
+                                type="submit">
+                                Delete
+                            </button>
+
+                        </form>
+
+                    </td>
+
+                </tr>
+
+            <?php endwhile; ?>
+
+        </table>
+
+        <br>
+
+        <a href="dashboard.php">Back To Dashboard</a>
+
+    </div>
+
+    <script>
+        document.querySelectorAll('.user-update-form').forEach(form => {
+
+            const roleSelect = form.querySelector('.role-select');
+
+            const cafeteriaField = form.querySelector('.cafeteria-field');
+
+            const cafeteriaSelect = cafeteriaField.querySelector('select');
+
+            function toggleCafeteriaField() {
+
+                const isCanteen = roleSelect.value === 'canteen';
+
+                cafeteriaField.hidden = !isCanteen;
+
+                cafeteriaSelect.required = isCanteen;
+
+            }
+
+            roleSelect.addEventListener(
+                'change',
+                toggleCafeteriaField
+            );
+
+            toggleCafeteriaField();
+
+        });
+    </script>
+
 </body>
+
 </html>

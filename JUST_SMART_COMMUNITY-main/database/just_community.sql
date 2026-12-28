@@ -113,6 +113,8 @@ CREATE TABLE `orders` (
   `user_id` int(11) DEFAULT NULL,
   `status` enum('preparing','completed') DEFAULT 'preparing',
   `payment_status` enum('paid','unpaid') DEFAULT 'unpaid',
+  `payment_method` enum('cash','online') NOT NULL DEFAULT 'cash',
+  `paid_at` timestamp NULL DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `meal_id` int(11) DEFAULT NULL,
   `quantity` int(11) DEFAULT NULL
@@ -124,6 +126,28 @@ CREATE TABLE `orders` (
 
 INSERT INTO `orders` (`id`, `user_id`, `status`, `payment_status`, `created_at`, `meal_id`, `quantity`) VALUES
 (12, 48, 'completed', 'unpaid', '2026-05-28 18:29:54', 3, 5);
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `payments`
+--
+
+DROP TABLE IF EXISTS `payments`;
+CREATE TABLE `payments` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `order_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `transaction_reference` varchar(40) NOT NULL,
+  `amount` decimal(10,2) NOT NULL,
+  `payment_method` enum('cash','online') NOT NULL,
+  `status` enum('success','failed') NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_payments_reference` (`transaction_reference`),
+  KEY `idx_payments_order` (`order_id`),
+  KEY `idx_payments_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
 
@@ -187,6 +211,7 @@ CREATE TABLE `users` (
   `email` varchar(100) NOT NULL,
   `password` varchar(255) NOT NULL,
   `role` varchar(20) NOT NULL DEFAULT 'student',
+  `cafeteria_id` int(11) DEFAULT NULL,
   `proof_file` varchar(255) DEFAULT NULL,
   `faculty` varchar(30) DEFAULT NULL,
   `pending` tinyint(4) DEFAULT 0,
@@ -269,7 +294,8 @@ ALTER TABLE `product_requests`
 -- Indexes for table `users`
 --
 ALTER TABLE `users`
-  ADD PRIMARY KEY (`id`);
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_users_cafeteria` (`cafeteria_id`);
 
 --
 -- AUTO_INCREMENT for dumped tables
@@ -341,6 +367,16 @@ ALTER TABLE `orders`
   ADD CONSTRAINT `orders_ibfk_2` FOREIGN KEY (`meal_id`) REFERENCES `meals` (`id`);
 
 --
+-- Constraints for table `users`
+--
+ALTER TABLE `users`
+  ADD CONSTRAINT `fk_users_cafeteria` FOREIGN KEY (`cafeteria_id`) REFERENCES `cafeterias` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+-- Constraints for table `payments`
+--
+ALTER TABLE `payments`
+  ADD CONSTRAINT `fk_payments_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
 -- Constraints for table `products`
 --
 ALTER TABLE `products`

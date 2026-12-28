@@ -148,3 +148,40 @@ button:hover,
 .page-title{
     text-align:center;
 }
+
+/* Manage Users Page */
+
+.user-update-form {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.user-update-form select {
+    min-width: 115px;
+}
+
+.user-update-form .cafeteria-field {
+    display: flex;
+    align-items: center;
+}
+
+.user-update-form .cafeteria-field[hidden] {
+    display: none;
+}
+
+.user-update-form .cafeteria-field select {
+    min-width: 170px;
+}
+
+.user-update-form .btn {
+    margin-left: 4px;
+    white-space: nowrap;
+}
+
+.assigned-cafeteria {
+    display: block;
+    margin-top: 8px;
+    color: #555;
+}

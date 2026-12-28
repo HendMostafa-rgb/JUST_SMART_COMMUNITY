@@ -1,149 +1,191 @@
 <?php
-session_start();
-include "../database/db_connection.php";
-/** @var mysqli $conn */
 
-if (!isset($_SESSION['user_id']) || $_SESSION['role'] != "admin") {
+session_start();
+require_once "../database/db_connection.php";
+
+if (
+    !isset($_SESSION['user_id']) ||
+    ($_SESSION['role'] ?? '') !== 'admin'
+) {
     header("Location: ../auth/login.php");
     exit();
 }
 
-if (isset($_POST['create'])) {
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
 
-    $name = $_POST['name'];
-    $email = $_POST['email'];
-    $password = $_POST['password'];
-    $role = $_POST['role'];
+$error = '';
 
-    $check = mysqli_query(
-        $conn,
-        "SELECT id FROM users WHERE email='$email'"
+$cafeterias = $conn->query("
+    SELECT id, name
+    FROM cafeterias
+    ORDER BY name
+");
+
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST' &&
+    isset($_POST['create'])
+) {
+    if (
+        !hash_equals(
+            $_SESSION['csrf_token'],
+            $_POST['csrf_token'] ?? ''
+        )
+    ) {
+        http_response_code(403);
+        exit('Invalid request token.');
+    }
+
+    $name = trim($_POST['name'] ?? '');
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
+    $role = $_POST['role'] ?? '';
+
+    $cafeteriaId = filter_input(
+        INPUT_POST,
+        'cafeteria_id',
+        FILTER_VALIDATE_INT
     );
 
-    if(mysqli_num_rows($check) > 0){
+    if (
+        $name === '' ||
+        !filter_var($email, FILTER_VALIDATE_EMAIL) ||
+        strlen($password) < 8 ||
+        !in_array($role, ['student', 'canteen', 'admin'], true)
+    ) {
+        $error = 'Please enter valid user details. Password must be at least 8 characters.';
+    } elseif ($role === 'canteen' && !$cafeteriaId) {
+        $error = 'Please select the cafeteria managed by this account.';
+    } else {
+        $check = $conn->prepare("
+            SELECT id
+            FROM users
+            WHERE email = ?
+        ");
 
-        $error = "Email already exists";
+        $check->bind_param('s', $email);
+        $check->execute();
 
-    }else{
+        if ($check->get_result()->num_rows) {
+            $error = 'Email already exists.';
+        } else {
+            $hashedPassword = password_hash(
+                $password,
+                PASSWORD_DEFAULT
+            );
 
-        $hashedPassword = password_hash(
-            $password,
-            PASSWORD_DEFAULT
-        );
+            $assignedCafeteria = $role === 'canteen'
+                ? $cafeteriaId
+                : null;
 
-        $query = "INSERT INTO users
-                  (name, email, password, role)
-                  VALUES
-                  ('$name', '$email', '$hashedPassword', '$role')";
+            $stmt = $conn->prepare("
+                INSERT INTO users (
+                    name,
+                    email,
+                    password,
+                    role,
+                    cafeteria_id
+                )
+                VALUES (?, ?, ?, ?, ?)
+            ");
 
-        if(mysqli_query($conn, $query)){
+            $stmt->bind_param(
+                'ssssi',
+                $name,
+                $email,
+                $hashedPassword,
+                $role,
+                $assignedCafeteria
+            );
 
-            header("Location: manage_users.php");
-            exit();
+            if ($stmt->execute()) {
+                header("Location: manage_users.php");
+                exit();
+            }
 
-        }else{
-
-            $error = "Failed to create user";
-
+            $error = 'Failed to create user.';
         }
     }
 }
+
 ?>
 
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
+    <meta charset="UTF-8">
     <title>Create User</title>
     <link rel="stylesheet" href="../assets/css/admin.css">
 </head>
 
 <body>
 
-<div class="navbar">
+    <div class="navbar">
+        <a href="dashboard.php">Dashboard</a>
+        <a href="../auth/logout.php">Logout</a>
+    </div>
 
-    <a href="dashboard.php">Dashboard</a>
+    <div class="container">
+        <div class="card">
 
-    <a href="../auth/logout.php">Logout</a>
+            <h1 class="page-title">Create New User</h1>
 
-</div>
+            <?php if ($error): ?>
+                <div class="alert alert-error">
+                    <?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?>
+                </div>
+            <?php endif; ?>
 
-<div class="container">
+            <form method="POST">
 
-<div class="card">
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
 
-    <h1 class="page-title">
-        Create New User
-    </h1>
-<?php if(isset($error)){ ?>
+                <label>Name</label>
+                <input type="text" name="name" required>
 
-   <div class="alert alert-error">
+                <label>Email</label>
+                <input type="email" name="email" required>
 
-    <?= $error ?>
+                <label>Password (at least 8 characters)</label>
+                <input
+                    type="password"
+                    name="password"
+                    minlength="8"
+                    required>
 
-   </div>
+                <label>Role</label>
+                <select name="role" id="role" required>
+                    <option value="">Select Role</option>
+                    <option value="student">Student</option>
+                    <option value="canteen">Canteen</option>
+                    <option value="admin">Admin</option>
+                </select>
 
-<?php } ?>
-    <form method="POST">
+                <label>Cafeteria (required for Canteen)</label>
+                <select name="cafeteria_id">
+                    <option value="">Select Cafeteria</option>
 
-        <label>Name</label>
+                    <?php while ($cafeteria = $cafeterias->fetch_assoc()): ?>
+                        <option value="<?= (int)$cafeteria['id'] ?>">
+                            <?= htmlspecialchars($cafeteria['name'], ENT_QUOTES, 'UTF-8') ?>
+                        </option>
+                    <?php endwhile; ?>
 
-        <input type="text"
-               name="name"
-               placeholder="Name"
-               required>
+                </select>
 
-        <label>Email</label>
+                <button class="btn btn-primary" type="submit" name="create">
+                    Create User
+                </button>
 
-        <input type="email"
-               name="email"
-               placeholder="Email"
-               required>
+            </form>
 
-        <label>Password</label>
-
-        <input type="password"
-               name="password"
-               placeholder="Password"
-               required>
-
-        <label>Role</label>
-
-        <select name="role" required>
-
-            <option value="">
-                Select Role
-            </option>
-
-            <option value="student">
-                Student
-            </option>
-
-            <option value="canteen">
-                Canteen
-            </option>
-
-            <option value="admin">
-                Admin
-            </option>
-
-        </select>
-         
-        
-
-        <button class="btn btn-primary"
-                type="submit"
-                name="create">
-
-            Create User
-
-        </button>
-
-    </form>
-
-</div>
-
-</div>
+        </div>
+    </div>
 
 </body>
 

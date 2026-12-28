@@ -314,3 +314,33 @@ label{
 .search-form button:hover{
     background:#e65c00;
 }
+/* Order tracking, status management and payment simulation */
+.order-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.order-heading h2{margin:0;color:#2c3e50}
+.order-id{font-size:13px;color:#64748b;background:#f1f5f9;padding:5px 10px;border-radius:20px}
+.inline-form{margin-top:12px}
+.inline-form .order-btn{max-width:240px}
+.completed-note,.tracking-updated{color:#64748b;font-size:13px}
+.notice{padding:13px 16px;border-radius:10px;margin:15px 0;font-weight:600}
+.notice.success{background:#e8f7ee;color:#17663a}
+.notice.error{background:#fff0f0;color:#a12626}
+.progress-track{display:flex;align-items:center;gap:10px;margin:18px 0 22px;max-width:460px}
+.progress-step{font-size:12px;font-weight:700;color:#94a3b8;white-space:nowrap}
+.progress-step.active{color:#16834a}
+.progress-line{height:4px;flex:1;background:#e2e8f0;border-radius:5px}
+.progress-line.active{background:#16834a}
+.payment-container{max-width:760px}
+.payment-disclaimer{padding:13px 16px;background:#fff7e6;border:1px solid #f3d69b;color:#76520b;border-radius:10px;margin-bottom:18px}
+.payment-total{font-size:20px;color:#17663a}
+.payment-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+.payment-actions .order-btn{width:auto;flex:1;min-width:220px;margin:0}
+.order-btn.simulate-fail{background:#64748b}
+.order-btn.simulate-fail:hover{background:#475569}
+.payment-table{width:100%;border-collapse:collapse;background:white}
+.payment-table th,.payment-table td{padding:11px;text-align:left;border-bottom:1px solid #e5e7eb;font-size:13px}
+.payment-table th{background:#f8fafc;color:#334155}
+.table-wrap{overflow-x:auto}
+.payment-choice-label{display:block;margin:10px 0 4px;font-size:13px;color:#334155}
+.meal-item select{margin-bottom:8px}
+@media(max-width:700px){.page-container{display:block}.meals-container,.order-section{width:100%}.order-section{margin-top:20px;position:static}.container{padding:16px}.payment-actions{display:block}.payment-actions .order-btn{width:100%;margin:8px 0}.payment-table{min-width:560px}}
+.order-btn.cash-confirm-btn{background:#16834a}.order-btn.cash-confirm-btn:hover{background:#116638}

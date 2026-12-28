@@ -1,168 +1,246 @@
 <?php
+
 session_start();
-include "../database/db_connection.php";
 
-/** @var mysqli $conn */
+require_once "../database/db_connection.php";
 
-if (!isset($_SESSION['user_id'])) {
+if (
+    !isset($_SESSION['user_id']) ||
+    ($_SESSION['role'] ?? '') !== 'student'
+) {
     header("Location: ../auth/login.php");
     exit();
 }
 
-$user_id = $_SESSION['user_id'];
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
 
-$query = "
-SELECT 
-    orders.*,
-    meals.name AS meal_name,
-    meals.price,
-    cafeterias.name AS cafeteria_name
-FROM orders
-JOIN meals ON orders.meal_id = meals.id
-JOIN cafeterias ON meals.cafeteria_id = cafeterias.id
-WHERE orders.user_id = $user_id
-ORDER BY orders.created_at DESC
-";
+$userId = (int)$_SESSION['user_id'];
 
-$result = mysqli_query($conn, $query);
+$stmt = $conn->prepare("
+    SELECT
+        o.*,
+        m.name AS meal_name,
+        m.price,
+        c.name AS cafeteria_name
+    FROM orders o
+    JOIN meals m ON o.meal_id = m.id
+    JOIN cafeterias c ON m.cafeteria_id = c.id
+    WHERE o.user_id = ?
+    ORDER BY o.created_at DESC
+");
+
+$stmt->bind_param('i', $userId);
+$stmt->execute();
+
+$result = $stmt->get_result();
+
+function h($value)
+{
+    return htmlspecialchars(
+        (string)$value,
+        ENT_QUOTES,
+        'UTF-8'
+    );
+}
+
 ?>
 
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
     <title>My Orders</title>
 
-    <link rel="stylesheet" href="../assets/css/orderstyle.css">
+    <link
+        rel="stylesheet"
+        href="../assets/css/orderstyle.css">
 </head>
 
 <body>
 
-<div class="navbar">
+    <div class="navbar">
+        <a href="../student/dashboard.php">Dashboard</a>
+        <a href="view_cafeterias.php">Cafeterias</a>
+        <a href="view.php">My Orders</a>
+        <a href="../auth/logout.php">Logout</a>
+    </div>
 
-    <a href="../<?php echo $_SESSION['role']; ?>/dashboard.php">
-        Dashboard
-    </a>
+    <div class="container">
 
-    <a href="view_cafeterias.php">
-        Cafeterias
-    </a>
+        <h1>My Orders</h1>
 
-    <a href="../auth/logout.php">
-        Logout
-    </a>
+        <?php if (isset($_GET['created'])): ?>
+            <div class="notice success">
+                Your order was placed successfully.
+            </div>
+        <?php endif; ?>
 
-</div>
+        <?php if (isset($_GET['payment'])): ?>
+            <div class="notice <?= $_GET['payment'] === 'success' ? 'success' : 'error' ?>">
+                <?= $_GET['payment'] === 'success'
+                    ? 'Payment simulation completed successfully.'
+                    : 'Payment was not completed. You can try again.' ?>
+            </div>
+        <?php endif; ?>
 
-<div class="container">
+        <?php if ($result->num_rows === 0): ?>
 
-<h1>
-    My Orders
-</h1>
+            <div class="empty-state">
+                <h3>No Orders Yet</h3>
 
-<?php
+                <p>Your orders will appear here.</p>
 
-if(mysqli_num_rows($result) == 0){
+                <a class="order-btn" href="view_cafeterias.php">
+                    Browse Cafeterias
+                </a>
+            </div>
 
-    echo "
-<div class='empty-state'>
+        <?php else: ?>
 
-    <h3>No Orders Yet</h3>
+            <?php
+            while ($row = $result->fetch_assoc()):
 
-    <p>
-        Your orders will appear here.
-    </p>
+                $total = (float)$row['price'] * (int)$row['quantity'];
+            ?>
 
-</div>
-";
+                <div
+                    class="order-card"
+                    data-order-id="<?= (int)$row['id'] ?>">
 
-}else{
+                    <div class="order-heading">
 
-while($row = mysqli_fetch_assoc($result)){
+                        <h2>
+                            <?= h($row['meal_name']) ?>
+                        </h2>
 
-?>
+                        <span class="order-id">
+                            Order #<?= (int)$row['id'] ?>
+                        </span>
 
-<div class="order-card">
+                    </div>
 
-    <h2>
-        <?= $row['meal_name'] ?>
-    </h2>
+                    <p>
+                        <strong>Cafeteria:</strong>
+                        <?= h($row['cafeteria_name']) ?>
+                    </p>
 
-    <p>
+                    <p>
+                        <strong>Quantity:</strong>
+                        <?= (int)$row['quantity'] ?>
+                    </p>
 
-        <strong>Cafeteria:</strong>
+                    <p>
+                        <strong>Total Price:</strong>
+                        <?= number_format($total, 2) ?> JD
+                    </p>
 
-        <?= $row['cafeteria_name'] ?>
+                    <p>
+                        <strong>Status:</strong>
 
-    </p>
+                        <span class="status <?= h($row['status']) ?> live-status">
+                            <?= ucfirst(h($row['status'])) ?>
+                        </span>
+                    </p>
 
-    <p>
+                    <div class="progress-track">
 
-        <strong>Quantity:</strong>
+                        <span class="progress-step <?= $row['status'] === 'preparing' || $row['status'] === 'completed' ? 'active' : '' ?>">
+                            Preparing
+                        </span>
 
-        <?= $row['quantity'] ?>
+                        <span class="progress-line <?= $row['status'] === 'completed' ? 'active' : '' ?>"></span>
 
-    </p>
+                        <span class="progress-step <?= $row['status'] === 'completed' ? 'active' : '' ?>">
+                            Completed
+                        </span>
 
-    <p>
+                    </div>
 
-        <strong>Total Price:</strong>
+                    <p>
+                        <strong>Payment method:</strong>
+                        <?= ucfirst(h($row['payment_method'] ?? 'cash')) ?>
+                    </p>
 
-        <?= $row['price'] * $row['quantity'] ?> JD
+                    <p>
+                        <strong>Payment:</strong>
 
-    </p>
+                        <span class="<?= h($row['payment_status']) ?> live-payment">
+                            <?= ucfirst(h($row['payment_status'])) ?>
+                        </span>
+                    </p>
 
-    <p>
+                    <?php if (
+                        ($row['payment_method'] ?? 'cash') === 'online' &&
+                        $row['payment_status'] !== 'paid'
+                    ): ?>
 
-    <strong>Status:</strong>
+                        <a
+                            class="order-btn payment-btn"
+                            href="payment.php?order_id=<?= (int)$row['id'] ?>">
+                            Complete Online Payment
+                        </a>
 
-    <span class="status <?= $row['status'] ?>">
+                    <?php endif; ?>
 
-        <?= ucfirst($row['status']) ?>
+                    <?php if ($row['status'] === 'preparing' && $row['payment_status'] === 'unpaid'): ?>
 
-    </span>
+                        <form
+                            method="POST"
+                            action="cancel_order.php"
+                            class="inline-form"
+                            onsubmit="return confirm('Cancel this order?')">
 
-</p>
+                            <input
+                                type="hidden"
+                                name="csrf_token"
+                                value="<?= h($_SESSION['csrf_token']) ?>">
 
-<?php if($row['status'] == 'preparing'){ ?>
+                            <input
+                                type="hidden"
+                                name="id"
+                                value="<?= (int)$row['id'] ?>">
 
-    <a class="order-btn cancel-btn"
-       href="cancel_order.php?id=<?= $row['id'] ?>"
-       onclick="return confirm('Cancel this order?')">
+                            <button
+                                type="submit"
+                                class="order-btn cancel-btn">
+                                Cancel Order
+                            </button>
 
-       Cancel Order
+                        </form>
 
-    </a>
+                    <?php endif; ?>
 
-<?php } ?>
-    <p>
+                    <p class="order-date">
+                        <strong>Order Date:</strong>
+                        <?= h($row['created_at']) ?>
+                    </p>
 
-        <strong>Payment:</strong>
+                </div>
 
-        <span class="<?= $row['payment_status'] ?>">
+            <?php endwhile; ?>
 
-            <?= ucfirst($row['payment_status']) ?>
+        <?php endif; ?>
 
-        </span>
+        <p
+            id="tracking-updated"
+            class="tracking-updated"
+            aria-live="polite">
+            Order statuses refresh automatically.
+        </p>
 
-    </p>
+    </div>
 
-    <p>
+    <script>
+        window.ORDER_TRACKING_URL = 'order_status_api.php';
+    </script>
 
-        <strong>Order Date:</strong>
-
-        <?= $row['created_at'] ?>
-
-    </p>
-
-</div>
-
-<?php
-}
-}
-?>
-
-</div>
+    <script src="order_tracking.js"></script>
 
 </body>
+
 </html>
